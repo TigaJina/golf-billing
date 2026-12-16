@@ -357,8 +357,28 @@
   // 工具函式
   function pad(n) { return String(n).padStart(2, '0'); }
 
-  function getWeekday(month, day) {
-    return WEEKDAYS[new Date(new Date().getFullYear(), month - 1, day).getDay()];
+  function getWeekday(year, month, day) {
+    return WEEKDAYS[new Date(year, month - 1, day).getDay()];
+  }
+
+  // 依序判斷年份：第一筆取離今天最近的年份，其後日期若早於前一筆則算隔年
+  function resolveYears(items) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const thisYear = today.getFullYear();
+    items.forEach((item, i) => {
+      if (i === 0) {
+        item.year = [thisYear - 1, thisYear, thisYear + 1].reduce((best, y) => {
+          const diff = Math.abs(new Date(y, item.month - 1, item.day) - today);
+          const bestDiff = Math.abs(new Date(best, item.month - 1, item.day) - today);
+          return diff < bestDiff ? y : best;
+        });
+      } else {
+        const prev = items[i - 1];
+        const sameYear = new Date(prev.year, item.month - 1, item.day);
+        item.year = sameYear < new Date(prev.year, prev.month - 1, prev.day) ? prev.year + 1 : prev.year;
+      }
+    });
   }
 
   function locLabel(loc) {
@@ -466,6 +486,8 @@
       return;
     }
 
+    resolveYears(parsed);
+
     // 取第一筆地點
     const firstLoc = parsed[0].loc;
     const hasMultiLoc = parsed.some(p => p.loc && p.loc !== firstLoc);
@@ -485,7 +507,7 @@
     const preview = document.getElementById('parsePreview');
     let html = `<div class="parse-row"><strong>解析到 ${parsed.length} 筆資料</strong></div>`;
     parsed.forEach((p, i) => {
-      const wd = getWeekday(p.month, p.day);
+      const wd = getWeekday(p.year, p.month, p.day);
       const label = i === 0 ? '第一堂' : '暫定';
       html += `<div class="parse-row" style="margin-top:0.4rem;">
         <span>${p.month}/${p.day}${wd} ${p.startH}:${pad(p.startM)}~${p.endH}:${pad(p.endM)}</span>
@@ -531,8 +553,8 @@
   }
 
   // 組日期字串（共用）
-  function buildLine(month, day, startH, startM, endH, endM, loc) {
-    const wd = getWeekday(month, day);
+  function buildLine(year, month, day, startH, startM, endH, endM, loc) {
+    const wd = getWeekday(year, month, day);
     return `${month}/${day}${wd}${startH}:${pad(startM)}~${endH}:${pad(endM)}@${locLabel(loc)}`;
   }
 
@@ -654,26 +676,24 @@ https://maps.app.goo.gl/8abjZJBLAzsBADJk9
       const main = parseManual();
       if (!main) { document.getElementById('mainError').textContent = '請正確填寫月、日與開始時間。'; return; }
       loc = selectedLoc;
-      const endH = main.hour + 1;
-      firstLine = buildLine(main.month, main.day, main.hour, main.minute, endH, main.minute, loc);
+      const extras = document.getElementById('extraToggle').checked ? parseExtraRows() : [];
+      if (extras === null) { document.getElementById('extraError').textContent = '請正確填寫所有暫定時間欄位。'; return; }
+      resolveYears([main, ...extras]);
+      firstLine = buildLine(main.year, main.month, main.day, main.hour, main.minute, main.hour + 1, main.minute, loc);
 
-      if (document.getElementById('extraToggle').checked) {
-        const extras = parseExtraRows();
-        if (extras === null) { document.getElementById('extraError').textContent = '請正確填寫所有暫定時間欄位。'; return; }
-        if (extras.length > 0) {
-          const lines = extras.map(e => buildLine(e.month, e.day, e.startH, e.startM, e.endH, e.endM, loc)).join('\n');
-          extraBlock = `\n暫定以下時間上課：\n${lines}`;
-        }
+      if (extras.length > 0) {
+        const lines = extras.map(e => buildLine(e.year, e.month, e.day, e.startH, e.startM, e.endH, e.endM, loc)).join('\n');
+        extraBlock = `\n暫定以下時間上課：\n${lines}`;
       }
 
     } else {
       if (!parsedData) { document.getElementById('pasteError').textContent = '請先按「解析」。'; return; }
       loc = parsedData.loc;
       const f = parsedData.first;
-      firstLine = buildLine(f.month, f.day, f.startH, f.startM, f.endH, f.endM, loc);
+      firstLine = buildLine(f.year, f.month, f.day, f.startH, f.startM, f.endH, f.endM, loc);
 
       if (parsedData.extras.length > 0) {
-        const lines = parsedData.extras.map(e => buildLine(e.month, e.day, e.startH, e.startM, e.endH, e.endM, loc)).join('\n');
+        const lines = parsedData.extras.map(e => buildLine(e.year, e.month, e.day, e.startH, e.startM, e.endH, e.endM, loc)).join('\n');
         extraBlock = `\n暫定以下時間上課：\n${lines}`;
       }
     }
